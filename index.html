@@ -50,6 +50,7 @@
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #0a0a09; border-radius: 4px; padding: 4px; box-shadow: inset 0 2px 6px #000, 0 1px 0 rgb(255 255 255 / .1); }
   .seg button { min-height: 42px; padding-top: 2px; border-radius: 3px; font: 700 18px/1 var(--face); letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
   .seg button[aria-pressed=true] { background: var(--grain), linear-gradient(#c9c2b3, #8b8579); color: var(--ink); box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 1px 4px #000; }
+  #diffs { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
   .note { color: var(--dim); font-size: 14px; margin-top: 6px; }
   #patterns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   #patterns button { background: var(--panel); border-radius: 4px; padding: 6px 2px 7px; font: 700 16px/1 var(--face); letter-spacing: .02em; border: 2px solid transparent; box-shadow: inset 0 1px 0 rgb(255 255 255 / .07), 0 1px 3px rgb(0 0 0 / .6); min-width: 0; }
@@ -85,10 +86,15 @@
   #board { display: block; touch-action: none; border-radius: 4px; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; box-shadow: 0 0 0 2px #000, 0 0 0 3px rgb(255 255 255 / .1), 0 8px 30px #000; }
   #pad { display: none; width: 100%; max-width: 520px; grid-template-columns: 64px 1fr 64px; gap: 10px; padding: 8px 12px 12px; }
   #pad .btn { min-height: 56px; padding: 0; font-size: 25px; touch-action: none; }
-  #pad #fire:disabled { filter: saturate(.3) brightness(.75); }
+  
   .touch #pad { display: grid; }
+  #reel { display: none; width: 100%; max-width: 560px; grid-template-columns: repeat(6, 1fr); gap: 8px; padding: 8px 12px 12px; }
+  .watching #reel { display: grid; } .watching #pad, .watching #pause, .watching #undo { display: none; } .watching #hud { min-height: 56px; padding: 6px 16px; }
+  #reel .btn { padding: 2px 4px 0; font-size: 19px; grid-column: span 2; } #reel #reelTake, #reel #reelExit { grid-column: span 3; }
+  #reelInfo { grid-column: 1 / -1; text-align: center; color: var(--dim); font-size: 14px; min-height: 19px; overflow-wrap: anywhere; } #reelInfo.warn { color: #ff9a4a; }
+  button:disabled { opacity: .35; cursor: default; }
 
-  #veil { position: fixed; inset: 0; background: rgb(0 0 0 / .55); display: grid; place-items: center; padding: 18px; overflow: auto; }
+  #veil { position: fixed; inset: 0; background: rgb(0 0 0 / .55); display: grid; place-items: safe center; padding: 18px; overflow: auto; }
   #card { width: 100%; max-width: 360px; background: var(--grain), linear-gradient(color-mix(in srgb, var(--bg2) 88%, #fff), var(--bg)); box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), 0 0 0 1px #000, 0 18px 50px #000; border-radius: 4px; padding: 22px; display: grid; gap: 12px; text-align: center; }
   #card h3 { font: 700 42px/1 var(--face); letter-spacing: .02em; text-transform: uppercase; }
   #card .big { font: 700 56px/.95 var(--face); color: var(--orange); font-variant-numeric: tabular-nums; }
@@ -110,7 +116,7 @@
       </header>
       <canvas id="preview" role="img" aria-label="Level preview"></canvas>
       <div class="code">
-        <input id="code" aria-label="Level code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200">
+        <input id="code" aria-label="Level code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40000" placeholder="Code or replay">
         <button class="btn quiet" id="copy">Copy link</button>
       </div>
       <p id="codeMsg" role="status"></p>
@@ -132,9 +138,17 @@
     <span class="stat" title="Orange pegs left"><span class="dot o"></span><span id="goals"></span></span>
     <span id="mult" title="Score multiplier"></span>
     <span id="score"></span>
-    <button class="icon" id="mute" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path id="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/></svg></button>
+    <button class="icon" id="undo" aria-label="Undo last shot" title="Undo last shot (Z)"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4.5 10H14a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
   </div>
   <div id="stage"><canvas id="board"></canvas></div>
+  <div id="reel">
+    <p id="reelInfo" role="status"></p>
+    <button class="btn go" id="reelPlay">Pause</button>
+    <button class="btn quiet" id="reelRate" aria-label="Playback speed">1×</button>
+    <button class="btn quiet" id="reelNext">Next shot</button>
+    <button class="btn" id="reelTake">Play from here</button>
+    <button class="btn quiet" id="reelExit">Exit</button>
+  </div>
   <div id="pad">
     <button class="btn quiet" id="nudgeL" aria-label="Nudge aim left">◀</button>
     <button class="btn go" id="fire">Fire</button>
@@ -147,10 +161,29 @@
 // ============================================================
 // CORE: no DOM access in here. Level codes, level generation, physics, rules.
 // Everything about a level derives from its code, so the same code is always the same level.
-// NOTE: changing generation or tuning changes what old codes produce; bump VERSION if that matters.
+// NOTE: changing generation or tuning changes what old codes produce. Replays survive that: they carry a
+// fingerprint of this script, and tools/replay.js finds the matching version in git to rerun them.
 // ============================================================
 const Core = (() => {
-  const VERSION = 1;
+  // Browsers disagree on the last digits of sin, cos, atan and hypot, and a bouncing ball magnifies that into a
+  // different game. These versions use only + - * / and sqrt, which are exact everywhere, so replays match across devices.
+  // Inside Core, Math means this.
+  const Math = (N => {
+    const { PI, abs, min, max, round, floor, sqrt, imul, sign } = N, HALF = PI / 2, LO = 6.123233995736766e-17;
+    const sinp = x => { const z = x * x; return x * (1 + z * (-1 / 6 + z * (1 / 120 + z * (-1 / 5040 + z * (1 / 362880 + z * (-1 / 39916800 + z * (1 / 6227020800 - z / 1307674368000))))))); };
+    const cosp = x => { const z = x * x; return 1 + z * (-1 / 2 + z * (1 / 24 + z * (-1 / 720 + z * (1 / 40320 + z * (-1 / 3628800 + z * (1 / 479001600 - z / 87178291200)))))); };
+    const turn = (x, q) => { const k = round(x / HALF), y = x - k * HALF - k * LO, m = (((k + q) % 4) + 4) % 4; return m === 0 ? sinp(y) : m === 1 ? cosp(y) : m === 2 ? -sinp(y) : -cosp(y); };
+    const atan = x => {
+      if (x < 0) return -atan(-x);
+      if (x > 1) return HALF - atan(1 / x);
+      for (let i = 0; i < 3; i++) x = x / (1 + sqrt(1 + x * x));
+      const z = x * x; let s = 0; for (let n = 21; n >= 1; n -= 2) s = 1 / n - z * s;
+      return 8 * x * s;
+    };
+    const atan2 = (y, x) => x > 0 ? atan(y / x) : x < 0 ? atan(y / x) + (y < 0 ? -PI : PI) : y > 0 ? HALF : y < 0 ? -HALF : 0;
+    return { PI, abs, min, max, round, floor, sqrt, imul, sign, atan, atan2, sin: x => turn(x, 0), cos: x => turn(x, 1), hypot: (a, b) => sqrt(a * a + b * b) };
+  })(globalThis.Math);
+
   const DT = 1 / 240, GRAV = 540, SPEED = 640, PEG_R = 10, SPECIAL_R = 13, BALL_R = 7.5;
   const LAUNCH_Y = 30, MAX_ANGLE = 1.68, CHAIN = 6;
 
@@ -159,11 +192,17 @@ const Core = (() => {
     { name: 'Medium', W: 600, H: 820, min: 74,  max: 94,  goals: 21, balls: 9, specials: 6 },
     { name: 'Large',  W: 720, H: 980, min: 112, max: 140, goals: 30, balls: 12, specials: 9 },
   ];
+  // armor: share of orange pegs that need two hits. spread: a shot that clears no orange turns a blue one orange.
+  // miss: whether a shot that touches nothing is refunded. pace: bucket speed.
   const DIFFS = [
     { name: 'Easy',   balls: 3,  goals: 0.85, bucket: 0.27, steel: 0,    specials: 2,  guide: 2, reach: 9 },
     { name: 'Normal', balls: 1,  goals: 1,    bucket: 0.21, steel: 0,    specials: 0,  guide: 1, reach: 9 },
     { name: 'Hard',   balls: 0,  goals: 1.15, bucket: 0.17, steel: 0.05, specials: -1, guide: 1, reach: 9 },
     { name: 'Brutal', balls: -1, goals: 1.3,  bucket: 0.13, steel: 0.1,  specials: -2, guide: 1, reach: 0.3 },
+    { name: 'Savage',    balls: -1, goals: 1.3, bucket: 0.12, steel: 0.1,  specials: -2, guide: 1, reach: 0.3,  armor: 0.3, miss: true, pace: 1.1 },
+    { name: 'Nightmare', balls: -1, goals: 1.4, bucket: 0.11, steel: 0.12, specials: -2, guide: 1, reach: 0.25, armor: 0.5, miss: true, pace: 1.3, spread: true },
+    { name: 'Abyss',     balls: -2, goals: 1.5, bucket: 0.1,  steel: 0.14, specials: -3, guide: 1, reach: 0.2,  armor: 0.75, miss: true, pace: 1.5, spread: true },
+    { name: 'Damned',    balls: -2, goals: 1.6, bucket: 0.09, steel: 0.16, specials: -3, guide: 1, reach: 0.12, armor: 1,   miss: true, pace: 1.8, spread: true },
   ];
   // Order matters: index = bit in the level code.
   const POWERS = [
@@ -186,6 +225,7 @@ const Core = (() => {
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+    f.save = () => a; f.load = v => { a = v; };
     f.range = (lo, hi) => lo + (hi - lo) * f();
     f.int = (lo, hi) => lo + Math.floor(f() * (hi - lo + 1));
     f.pick = arr => arr[Math.floor(f() * arr.length)];
@@ -201,7 +241,8 @@ const Core = (() => {
   const SEEDS = 1 << 25;
   const checksum = d => d.reduce((s, v, i) => s + v * (2 * i + 1), 0) % 32;
   function encode(c) {
-    const head = (VERSION << 17) | (c.size << 15) | (c.diff << 13) | (c.pattern << 8) | c.mask;
+    // The top field is 1 for the first four difficulties and 2 for the next four, so the original codes still work.
+    const head = ((1 + (c.diff >> 2)) << 17) | (c.size << 15) | ((c.diff & 3) << 13) | (c.pattern << 8) | c.mask;
     const d = [];
     for (let i = 3; i >= 0; i--) d.push((head >> (5 * i)) & 31);
     for (let i = 4; i >= 0; i--) d.push((c.seed >> (5 * i)) & 31);
@@ -217,26 +258,27 @@ const Core = (() => {
     const d = [...s].map(ch => ABC.indexOf(ch));
     if (d.includes(-1) || checksum(d.slice(0, 9)) !== d[9]) return null;
     const head = d.slice(0, 4).reduce((a, v) => a * 32 + v, 0);
-    const c = {
-      size: (head >> 15) & 3, diff: (head >> 13) & 3, pattern: (head >> 8) & 31, mask: head & 255,
+    const top = head >> 17, c = {
+      size: (head >> 15) & 3, diff: ((head >> 13) & 3) + (top - 1) * 4, pattern: (head >> 8) & 31, mask: head & 255,
       seed: d.slice(4, 9).reduce((a, v) => a * 32 + v, 0),
     };
-    if (head >> 17 !== VERSION || c.size > 2 || c.pattern < 1 || c.pattern > PATTERNS.length) return null;
+    if (top < 1 || top > 2 || c.size > 2 || c.pattern < 1 || c.pattern > PATTERNS.length) return null;
     return c;
   }
 
   // ---------- pattern building ----------
   const TAU = Math.PI * 2;
   // A peg is a capsule: centre, half-vector (hx,hy) and radius. Round pegs have a zero half-vector.
-  // Moving pegs carry orbit {cx,cy,R,a,w,rot} or slide {x,amp,w,ph}.
+  // Moving pegs carry orbit {cx,cy,R,a,w,rot,rad} or slide {x,amp,w,ph}.
   class Builder {
-    constructor(size, rng, s) {
-      Object.assign(this, { W: size.W, H: size.H, max: size.max, rng, s, pegs: [] });
+    constructor(size, rng, s, max) {
+      Object.assign(this, { W: size.W, H: size.H, max, rng, s, pegs: [] });
       this.l = 26; this.r = size.W - 26; this.top = 125; this.bot = size.H - 95;
       this.cx = size.W / 2; this.cy = (this.top + this.bot) / 2;
       this.w = this.r - this.l; this.h = this.bot - this.top;
     }
     clash(a, b) {
+      if (a.wall && b.wall) return false; // steel walls are built from touching bars
       if (!a.orbit && !a.slide && !b.orbit && !b.slide && (Math.abs(a.x - b.x) > 60 || Math.abs(a.y - b.y) > 60)) return false;
       const gap = 6 + a.r + b.r;
       for (const [m, o] of [[a, b], [b, a]]) {
@@ -253,7 +295,7 @@ const Core = (() => {
       return false;
     }
     add(x, y, o = {}) {
-      if (this.pegs.length > this.max) return false; // already over budget: this attempt will be retried looser
+      if (this.pegs.length > this.max + (this.spare || 0)) return false; // already over budget: this attempt will be retried looser
       const p = { x, y, hx: 0, hy: 0, r: PEG_R, ...o };
       if (o.bar !== undefined) { const L = o.len || 11; p.hx = Math.cos(o.bar) * L; p.hy = Math.sin(o.bar) * L; p.r = 6.5; delete p.bar; }
       const ex = Math.abs(p.hx), ey = Math.abs(p.hy);
@@ -281,17 +323,30 @@ const Core = (() => {
         carry = d - L;
       }
     }
-    ring(cx, cy, R, n, w = 0, a0 = 0, bars = false, skip = () => false) {
+    ring(cx, cy, R, n, w = 0, a0 = 0, bars = false, skip = () => false, extra = {}) {
       for (let i = 0; i < n; i++) {
         if (skip(i)) continue;
-        const a = a0 + TAU * i / n, o = {};
+        const a = a0 + TAU * i / n, o = { ...extra };
         if (bars) o.bar = a + Math.PI / 2;
         if (w) o.orbit = { cx, cy, R, a, w, rot: bars ? 11 : 0 };
         this.add(cx + Math.cos(a) * R, cy + Math.sin(a) * R, o);
       }
     }
+    // Steel walls: straight, or as an arc that can rotate (from angle a0 through a0+span).
+    wall(x0, y0, x1, y1, o = {}) {
+      const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 31)), a = Math.atan2(y1 - y0, x1 - x0);
+      for (let i = 0; i < n; i++) { const u = (i + 0.5) / n; this.add(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, { bar: a, len: 12, wall: true, steel: true, ...o }); }
+    }
+    arc(cx, cy, R, a0, span, w = 0) {
+      const n = Math.max(1, Math.round(span * R / 30));
+      for (let i = 0; i < n; i++) {
+        const a = a0 + span * (i + 0.5) / n, o = { bar: a + Math.PI / 2, len: 12, wall: true, steel: true };
+        if (w) o.orbit = { cx, cy, R, a, w, rot: 12 };
+        this.add(cx + Math.cos(a) * R, cy + Math.sin(a) * R, o);
+      }
+    }
     scatter(limit, gap) {
-      for (let i = 0; i < 1500 && this.pegs.length < limit && this.pegs.length <= this.max; i++) {
+      for (let i = 0; i < 1500 && this.pegs.length < limit && this.pegs.length <= this.max + (this.spare || 0); i++) {
         const x = this.rng.range(this.l, this.r), y = this.rng.range(this.top, this.bot);
         if (this.pegs.every(p => Math.hypot(p.x - x, p.y - y) > gap)) this.mirror(x, y);
       }
@@ -452,30 +507,128 @@ const Core = (() => {
         if (g[r][c] && !e) b.mirror(b.cx + c * step, b.top + r * step);
       }
     } },
+    // ---- hard patterns: steel does the arguing. "prize" pegs become orange first. ----
+    { name: 'Vaults', hard: true, make(b) {
+      const cs = [], most = Math.round(b.min / 12.5);
+      for (let i = 0; i < 400 && cs.length < most; i++) {
+        const R = b.rng.range(50, i < 120 ? 78 : 58), x = b.rng.range(b.l + R, b.r - R), y = b.rng.range(b.top + R, b.bot - R);
+        if (cs.every(c => Math.hypot(c.x - x, c.y - y) > c.R + R + 34)) cs.push({ x, y, R });
+      }
+      cs.forEach((c, i) => {
+        const w = (i % 2 ? -1 : 1) * b.rng.range(0.35, 0.8), gap = 58 / c.R;
+        b.arc(c.x, c.y, c.R, b.rng.range(0, TAU), TAU - gap, w);
+        b.add(c.x, c.y, { prize: true });
+        const q = c.R - 26; if (q > 24) b.ring(c.x, c.y, q, Math.floor(TAU * q / 32), -w, 0, false, undefined, { prize: true });
+      });
+      b.scatter(b.pegs.length + b.min * 0.55, b.s * 1.3);
+    } },
+    { name: 'Bunkers', hard: true, make(b) {
+      const cols = b.rng.int(2, 3), cw = b.w / cols, rh = b.s * 3.7; let row = 0;
+      for (let y = b.top + 6; y + rh * 0.8 <= b.bot; y += rh, row++) for (let c = 0; c < cols + (row % 2); c++) {
+        const x = b.l + cw * (c + (row % 2 ? 0 : 0.5)), q = cw * 0.29;
+        if (x < b.l + 8 || x > b.r - 8) { b.add(Math.max(b.l, Math.min(b.r, x)), y + 30); continue; }
+        b.wall(x - q, y + 16, x, y); b.wall(x, y, x + q, y + 16);
+        for (let i = -1; i <= 1; i++) b.add(x + i * b.s * 1.05, y + 44, { prize: true });
+        b.add(x - b.s * 0.55, y + 74); b.add(x + b.s * 0.55, y + 74);
+      }
+    } },
+    { name: 'Gates', hard: true, make(b) {
+      const n = b.rng.int(3, 4), gh = b.h / n;
+      for (let i = 0; i < n; i++) {
+        const y = b.top + gh * i + 12, amp = b.w * 0.2, w = b.rng.range(0.5, 0.9) * (i % 2 ? -1 : 1), ph = b.rng.range(0, TAU);
+        // One sliding wall with a gap in it, long enough that the only ways past are the gap and the ends.
+        for (let x = b.l + amp + 14; x <= b.r - amp - 12; x += 31) if (Math.abs(x - b.cx) > 34) b.add(x, y, { bar: 0, len: 12, wall: true, steel: true, slide: { x, amp, w, ph } });
+        for (let yy = y + 36, k = 0; yy < y + gh - 26; yy += b.s * 1.2, k++) for (let x = k % 2 ? b.s * 0.75 : 0; x <= b.w / 2; x += b.s * 1.5) b.mirror(b.cx + x, yy, { prize: k === 0 });
+      }
+    } },
+    { name: 'Turbines', hard: true, make(b) {
+      const cs = [], big = b.w / 2 - 30;
+      if (b.rng() < 0.4) cs.push({ x: b.cx, y: b.cy, R: big });
+      for (let i = 0; i < 500; i++) { const R = b.rng.range(58, i < 200 ? 120 : 75), x = b.rng.range(b.l + R, b.r - R), y = b.rng.range(b.top + R, b.bot - R); if (cs.every(c => Math.hypot(c.x - x, c.y - y) > c.R + R + 24)) cs.push({ x, y, R }); }
+      cs.forEach((c, i) => {
+        const blades = c.R > 130 ? 5 : b.rng.int(3, 4), w = (i % 2 ? -1 : 1) * b.rng.range(45, 75) / c.R;
+        b.add(c.x, c.y, { steel: true });
+        for (let k = 0; k < blades; k++) {
+          const a = TAU * k / blades;
+          for (let R = 34; R <= c.R - 12; R += 31) b.add(c.x + Math.cos(a) * R, c.y + Math.sin(a) * R, { bar: a, len: 12, wall: true, steel: true, orbit: { cx: c.x, cy: c.y, R, a, w, rot: 0, rad: 12 } });
+          for (let R = 40; R <= c.R - 8; R += b.s * 1.2) { const m = Math.max(1, Math.floor((TAU / blades * R - 26) / (b.s * 1.2))); for (let j = 1; j <= m; j++) { const q = a + TAU / blades * j / (m + 1); b.add(c.x + Math.cos(q) * R, c.y + Math.sin(q) * R, { prize: R < 70, orbit: { cx: c.x, cy: c.y, R, a: q, w, rot: 0 } }); } }
+        }
+      });
+    } },
+    { name: 'Maze', hard: true, make(b) {
+      const cell = b.s * 2.35, cols = Math.max(3, Math.floor(b.w / cell)), rows = Math.max(4, Math.floor(b.h / cell)), cw = b.w / cols, ch = b.h / rows;
+      // Carve a spanning tree so every room can be reached, then knock out a few extra walls.
+      const open = new Set(), seen = new Set(['0,0']), stack = [[0, 0]];
+      while (stack.length) {
+        const [x, y] = stack[stack.length - 1], next = b.rng.shuffle([[1, 0], [-1, 0], [0, 1], [0, 1], [0, -1]]).map(([i, j]) => [x + i, y + j]).find(([i, j]) => i >= 0 && j >= 0 && i < cols && j < rows && !seen.has(i + ',' + j));
+        if (!next) { stack.pop(); continue; }
+        seen.add(next.join()); open.add([x, y, ...next].join()); open.add([...next, x, y].join()); stack.push(next);
+      }
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const X = b.l + cw * (x + 0.5), Y = b.top + ch * (y + 0.5);
+        if (x + 1 < cols && !open.has([x, y, x + 1, y].join()) && b.rng() < 0.62) b.wall(X + cw / 2, Y - ch * 0.42, X + cw / 2, Y + ch * 0.42);
+        if (y + 1 < rows && !open.has([x, y, x, y + 1].join()) && b.rng() < 0.62) b.wall(X - cw * 0.42, Y + ch / 2, X + cw * 0.42, Y + ch / 2);
+      }
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const X = b.l + cw * (x + 0.5), Y = b.top + ch * (y + 0.5);
+        b.add(X - 14, Y - 2, { prize: y > rows / 2 }); b.add(X + 14, Y + 4);
+      }
+    } },
+    { name: 'Shutters', hard: true, make(b) {
+      const gap = b.s * 2.3; let i = 0;
+      for (let y = b.top + 4; y + 40 <= b.bot; y += gap, i++) {
+        const w = b.rng.range(0.7, 1.3) * (i % 2 ? -1 : 1), ph = b.rng.range(0, TAU), step = b.s * 2.7, amp = step * 0.5;
+        for (let x = b.l + amp + 14; x <= b.r - amp - 14; x += step) b.add(x, y, { bar: 0, len: 13, wall: true, steel: true, slide: { x, amp, w, ph } });
+        for (let x = i % 2 ? b.s * 0.7 : 0; x <= b.w / 2; x += b.s * 1.4) b.mirror(b.cx + x, y + gap * 0.5, { prize: i > 1 });
+      }
+    } },
+    { name: 'Shells', hard: true, make(b) {
+      const max = Math.min(b.w, b.h) / 2; let i = 0;
+      for (let R = max; R > 30; R -= b.s * 1.35, i++) {
+        const w = (i % 4 < 2 ? 1 : -1) * b.rng.range(22, 50) / R;
+        if (i % 3 === 1) { const parts = R > 120 ? 3 : 2, open = 62 / R, a0 = b.rng.range(0, TAU); for (let k = 0; k < parts; k++) b.arc(b.cx, b.cy, R, a0 + TAU * k / parts, TAU / parts - open, w); }
+        else b.ring(b.cx, b.cy, R, Math.floor(TAU * R / (b.s * 1.25)), w, 0, false, undefined, { prize: R < max * 0.7 });
+      }
+      b.add(b.cx, b.cy, { prize: true });
+      for (const y of [b.top, b.bot]) for (let k = 0; k < 3; k++) for (let j = 0; j < 3 - k; j++) b.mirror(b.l + j * b.s * 1.2, y + (y === b.top ? 1 : -1) * k * b.s * 1.2);
+    } },
+    { name: 'Gauntlet', hard: true, make(b) {
+      // A pinball field of steel up top; everything worth hitting sits at the bottom.
+      const split = b.top + b.h * b.rng.range(0.42, 0.52), dx = b.s * 2, dy = b.s * 1.6; let row = 0;
+      for (let y = b.top; y < split - 20; y += dy, row++) for (let x = row % 2 ? dx / 2 : 0; x <= b.w / 2; x += dx) b.mirror(b.cx + x, y, row % 3 === 2 ? { bar: 0.5 * (row % 2 ? 1 : -1), steel: true } : { steel: true });
+      row = 0;
+      for (let y = split + 14; y <= b.bot; y += b.s * 1.08, row++) for (let x = row % 2 ? b.s * 0.6 : 0; x <= b.w / 2; x += b.s * 1.2) b.mirror(b.cx + x, y, { prize: row > 2 });
+    } },
   ];
 
   const powerCount = m => { let n = 0; for (; m; m >>= 1) n += m & 1; return n; };
 
   function generate(c) {
-    const size = SIZES[c.size], diff = DIFFS[c.diff];
+    const size = SIZES[c.size], diff = DIFFS[c.diff], pat = PATTERNS[c.pattern - 1];
+    const max = pat.hard ? Math.round(size.max * 1.35) : size.max; // hard patterns spend part of the budget on steel
     let b, s = 27;
     // Loosen spacing until the pattern fits the peg budget; the seed is replayed so the shape stays put.
     for (let i = 0; i < 60; i++, s *= 1.04) {
-      b = new Builder(size, rngFrom(c.seed * 31 + c.pattern), s);
-      PATTERNS[c.pattern - 1].make(b);
-      if (b.pegs.length <= size.max) break;
+      b = new Builder(size, rngFrom(c.seed * 31 + c.pattern), s, max); b.min = size.min;
+      pat.make(b);
+      if (b.pegs.length <= max) break;
     }
-    if (b.pegs.length < size.min) for (const gap of [40, 32, 27]) b.scatter(size.min, gap);
+    b.spare = pat.hard ? 20 : 0;
+    const fill = size.min + b.pegs.filter(p => p.steel).length;
+    if (b.pegs.length < fill) for (const gap of [40, 32, 27]) b.scatter(fill, gap);
     const pegs = b.pegs, rng = rngFrom(c.seed * 17 + c.pattern * 1009 + c.diff * 7 + c.size);
-    if (pegs.length > size.max) { rng.shuffle(pegs); pegs.length = size.max; }
-    pegs.forEach((p, i) => { p.id = i; p.type = 'blue'; });
-    const order = rng.shuffle(pegs.slice());
-    const goals = Math.min(Math.round(size.goals * diff.goals), Math.floor(pegs.length * 0.5));
-    for (let i = 0; i < goals; i++) order.pop().type = 'orange';
+    if (pegs.length > max + b.spare) { rng.shuffle(pegs); pegs.length = max; }
+    pegs.forEach((p, i) => { p.id = i; p.type = p.steel ? 'steel' : 'blue'; });
+    let order = rng.shuffle(pegs.filter(p => !p.steel));
+    if (pat.hard) order = [...order.filter(p => !p.prize), ...order.filter(p => p.prize)]; // goals are taken from the end
+    const goals = Math.min(Math.round(size.goals * diff.goals), Math.floor(order.length * 0.5));
+    const orange = []; for (let i = 0; i < goals; i++) { const p = order.pop(); p.type = 'orange'; orange.push(p); }
+    if (pat.hard) rng.shuffle(order);
     const kinds = rng.shuffle(POWERS.map((p, i) => i).filter(i => c.mask >> i & 1));
     const nSpecial = kinds.length ? Math.max(2, size.specials + diff.specials) : 0;
     for (let i = 0; i < nSpecial; i++) { const p = order.pop(); p.type = 'special'; p.power = POWERS[kinds[i % kinds.length]].id; if (!p.hx && !p.hy) p.r = SPECIAL_R; }
-    for (let i = 0; i < Math.round(pegs.length * diff.steel); i++) order.pop().type = 'steel';
+    for (let i = 0; i < Math.round(pegs.length * diff.steel * (pat.hard ? 0.3 : 1)); i++) order.pop().type = 'steel';
+    if (diff.armor) rng.shuffle(orange).slice(0, Math.round(goals * diff.armor)).forEach(p => { p.armor = 1; });
     return { cfg: c, code: encode(c), W: size.W, H: size.H, pegs, goals, balls: size.balls + diff.balls, diff, look: c.seed };
   }
 
@@ -485,6 +638,7 @@ const Core = (() => {
         const o = p.orbit, a = o.a + o.w * t, c = Math.cos(a), s = Math.sin(a);
         p.x = o.cx + c * o.R; p.y = o.cy + s * o.R; p.vx = -s * o.R * o.w; p.vy = c * o.R * o.w;
         if (o.rot) { p.hx = -s * o.rot; p.hy = c * o.rot; }
+        if (o.rad) { p.hx = c * o.rad; p.hy = s * o.rad; }
       } else if (p.slide) {
         const o = p.slide; p.x = o.x + Math.sin(o.w * t + o.ph) * o.amp; p.vx = Math.cos(o.w * t + o.ph) * o.amp * o.w; p.vy = 0;
       } else { p.vx = 0; p.vy = 0; }
@@ -492,26 +646,29 @@ const Core = (() => {
   }
 
   // ---------- the game ----------
+  const PHASES = ['aim', 'fly', 'clear', 'won', 'lost'], TYPES = ['blue', 'orange', 'special', 'bonus', 'steel'];
   class Game {
     constructor(cfg) {
       this.level = generate(cfg);
       Object.assign(this, { W: this.level.W, H: this.level.H, pegs: this.level.pegs, goalsLeft: this.level.goals, ballsLeft: this.level.balls });
       this.rng = rngFrom(cfg.seed + 77);
-      Object.assign(this, { t: 0, phase: 'aim', angle: 0, score: 0, balls: [], events: [], oracle: 0, fever: false, shots: 0, best: 0, freeBalls: 0, shot: null });
+      Object.assign(this, { t: 0, phase: 'aim', angle: 0, score: 0, balls: [], events: [], oracle: 0, fever: false, shots: 0, best: 0, freeBalls: 0, shot: null, undos: 0 });
+      Object.assign(this, { goals: this.level.goals, snaps: [], log: [], since: 0 });
       this.bucketW = this.W * this.level.diff.bucket;
       placePegs(this.pegs, 0);
       this.moveBonus();
     }
     emit(type, data = {}) { this.events.push({ type, ...data }); }
-    get mult() { const f = 1 - this.goalsLeft / this.level.goals; return f < 0.4 ? 1 : f < 0.6 ? 2 : f < 0.76 ? 3 : f < 0.88 ? 5 : 10; }
+    get mult() { const f = 1 - this.goalsLeft / this.goals; return f < 0.4 ? 1 : f < 0.6 ? 2 : f < 0.76 ? 3 : f < 0.88 ? 5 : 10; }
     get shotScore() { return this.shot ? this.shot.raw * this.shot.pegs : 0; }
-    get bucketX() { return this.W / 2 + Math.sin(this.t * 0.9) * (this.W - this.bucketW) / 2; }
+    get bucketX() { return this.W / 2 + Math.sin(this.t * 0.9 * (this.level.diff.pace || 1)) * (this.W - this.bucketW) / 2; }
     moveBonus() {
       for (const p of this.pegs) if (p.type === 'bonus') p.type = 'blue';
       const c = this.pegs.filter(p => p.type === 'blue' && !p.gone);
       if (c.length) this.rng.pick(c).type = 'bonus';
     }
-    setAngle(a) { this.angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, a)); }
+    // Angles snap to 0.00001 rad so that a replay can store the exact one.
+    setAngle(a) { this.angle = Math.round(Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, a)) * 1e5) / 1e5; }
     // Aim so that the ball's arc passes through the given point.
     aimAt(x, y) {
       const dx = Math.abs(x - this.W / 2), dy = y - LAUNCH_Y, k = GRAV * dx * dx / (2 * SPEED * SPEED);
@@ -524,11 +681,40 @@ const Core = (() => {
     launchBall() { return this.newBall(this.W / 2, LAUNCH_Y, Math.sin(this.angle) * SPEED, Math.cos(this.angle) * SPEED); }
     fire() {
       if (this.phase !== 'aim' || this.ballsLeft < 1) return false;
+      this.snaps.push(this.snapshot()); this.record({ k: 'fire', angle: Math.round(this.angle * 1e5) });
       this.ballsLeft--; this.shots++; this.balls = [this.launchBall()];
-      this.shot = { raw: 0, pegs: 0, free: 0 };
+      this.shot = { raw: 0, pegs: 0, orange: 0, cracks: 0 };
       if (this.oracle) this.oracle--;
       this.phase = 'fly'; this.emit('fire');
       return true;
+    }
+    // ---- undo: every shot saves the state it started from ----
+    snapshot() {
+      const { t, score, goals, goalsLeft, ballsLeft, angle, oracle, shots, best, freeBalls } = this;
+      return { v: { t, score, goals, goalsLeft, ballsLeft, angle, oracle, shots, best, freeBalls }, rng: this.rng.save(), pegs: this.pegs.map(p => [p.type, p.armor || 0]), gone: this.pegs.map(p => !!p.gone) };
+    }
+    undo() {
+      const s = this.snaps.pop();
+      if (!s) return false;
+      this.record({ k: 'undo' });
+      Object.assign(this, s.v, { phase: 'aim', balls: [], shot: null, fever: false, ballBonus: 0 });
+      this.rng.load(s.rng);
+      this.pegs.forEach((p, i) => { p.type = s.pegs[i][0]; if (p.armor !== undefined) { p.armor = s.pegs[i][1]; p.crackAt = undefined; } p.gone = p.lit = s.gone[i]; // cleared pegs stay flagged as lit
+        p.litAt = 0; });
+      this.undos++; placePegs(this.pegs, this.t); this.emit('undo');
+      return true;
+    }
+    // ---- recording: inputs and shot results, timed in physics steps since the previous entry ----
+    record(e) { this.log.push({ ...e, d: this.since }); this.since = 0; }
+    // Fingerprint of everything that decides what happens next.
+    hash() {
+      let h = 0x811c9dc5;
+      const f = new Float64Array(1), u = new Uint32Array(f.buffer), add = v => { f[0] = v; for (const w of u) h = Math.imul(h ^ w, 0x01000193) ^ (h >>> 13); };
+      [this.t, this.score, this.goals, this.goalsLeft, this.ballsLeft, this.oracle, this.rng.save(), PHASES.indexOf(this.phase), this.fever ? 1 : 0].forEach(add);
+      for (const p of this.pegs) add(TYPES.indexOf(p.type) + (p.lit ? 8 : 0) + (p.gone ? 16 : 0) + (p.armor ? 32 : 0));
+      for (const p of this.pegs) if (p.orbit || p.slide) { add(p.x); add(p.y); }
+      for (const b of this.balls) [b.x, b.y, b.vx, b.vy, b.r, b.fire, b.magnet, b.ghost, b.age].forEach(add);
+      return h >>> 0;
     }
     rims() {
       const r = 5;
@@ -585,14 +771,17 @@ const Core = (() => {
       this.t = t0; placePegs(this.pegs, t0);
       return { pts, first, end };
     }
-    hit(p, b) {
+    hit(p, b, force) {
       if (p.lit || p.gone || p.rim || p.type === 'steel') return;
+      if (p.crackAt !== undefined && this.t - p.crackAt < 0.08) return; // still the same impact
+      if (p.armor && !force) { p.armor = 0; p.crackAt = this.t; this.shot.cracks++; this.emit('crack', { p }); return; }
+      p.armor = p.armor === undefined ? undefined : 0;
       p.lit = true; p.litAt = this.t;
       const m = this.mult, before = this.shotScore;
       this.shot.pegs++; this.shot.raw += m * (p.type === 'orange' ? 100 : p.type === 'bonus' ? 500 : 10);
       this.emit('hit', { p, n: this.shot.pegs });
       if (p.type === 'orange') {
-        this.goalsLeft--;
+        this.goalsLeft--; this.shot.orange++;
         if (this.mult !== m && this.goalsLeft) this.emit('mult', { m: this.mult });
         if (!this.goalsLeft) { this.fever = true; this.emit('fever', { p }); }
       }
@@ -607,7 +796,7 @@ const Core = (() => {
         case 'split': if (this.balls.length < 8) {
           const n = this.newBall(b.x, b.y, -b.vx || 60, Math.min(b.vy, -120)); n.r = n.R = b.R; n.fire = b.fire; this.balls.push(n);
         } break;
-        case 'bomb': for (const q of this.pegs) if (Math.hypot(q.x - p.x, q.y - p.y) < 92) this.hit(q, b); break;
+        case 'bomb': for (const q of this.pegs) if (Math.hypot(q.x - p.x, q.y - p.y) < 92) this.hit(q, b, true); break; // breaks casings outright
         case 'zap': {
           const pts = [[p.x, p.y]]; let at = p;
           for (let i = 0; i < CHAIN; i++) {
@@ -627,7 +816,7 @@ const Core = (() => {
     }
     pop(p) { p.gone = true; this.emit('pop', { p }); }
     step() {
-      this.t += DT;
+      this.since++; this.t += DT;
       placePegs(this.pegs, this.t);
       if (this.phase === 'fly') this.stepFly();
       else if (this.phase === 'clear') {
@@ -671,11 +860,16 @@ const Core = (() => {
       const s = this.shotScore;
       this.score += s; this.best = Math.max(this.best, s);
       this.emit('tally', { s, n: this.shot.pegs });
-      if (!this.shot.pegs && !this.fever) this.free(this.W / 2, 90, 'No pegs hit: ball back');
+      if (!this.shot.pegs && !this.shot.cracks && !this.fever && !this.level.diff.miss) this.free(this.W / 2, 90, 'No pegs hit: ball back');
+      if (this.level.diff.spread && !this.shot.orange && this.ballsLeft) {
+        const c = this.pegs.filter(p => (p.type === 'blue' || p.type === 'bonus') && !p.gone);
+        if (c.length) { const p = this.rng.pick(c); p.type = 'orange'; this.goals++; this.goalsLeft++; this.emit('spread', { p }); }
+      }
       this.shot = null;
       if (this.fever) { this.ballBonus = this.ballsLeft * 10000; this.score += this.ballBonus; this.phase = 'won'; this.emit('won'); }
       else if (!this.ballsLeft) { this.phase = 'lost'; this.emit('lost'); }
       else { this.phase = 'aim'; this.moveBonus(); this.emit('ready'); }
+      this.record({ k: 'end', score: this.score, balls: this.ballsLeft, goals: this.goalsLeft, hash: this.hash() });
     }
     // The last orange peg, if a ball is close and closing in on it (drives the slow-motion moment).
     closeCall() {
@@ -686,7 +880,81 @@ const Core = (() => {
     }
   }
 
-  return { DT, SEEDS, SIZES, DIFFS, POWERS, PATTERNS, BALL_R, LAUNCH_Y, encode, decode, generate, placePegs, rngFrom, powerCount, Game };
+  // ---------- replays ----------
+  // RP1.<base64url>: script fingerprint, level code, the log, where it stopped, checksum. Numbers are varints.
+  const KINDS = ['', 'fire', 'undo', 'end', 'stop', 'error'];
+  function fnv(data) { let h = 0x811c9dc5; for (let i = 0; i < data.length; i++) h = Math.imul(h ^ (typeof data === 'string' ? data.charCodeAt(i) : data[i]), 0x01000193); return h >>> 0; }
+  function encodeReplay(game) {
+    const out = [], num = v => { v = v >= 0 && v < 9e15 ? Math.floor(v) : 0; while (v > 127) { out.push(v % 128 + 128); v = Math.floor(v / 128); } out.push(v); };
+    const word = v => { for (let i = 0; i < 4; i++) out.push((v >>> (8 * i)) & 255); };
+    word(api.build); for (const ch of game.level.code.replace('-', '')) out.push(ch.charCodeAt(0));
+    for (const e of [...game.log, { k: 'stop', d: game.since, phase: PHASES.indexOf(game.phase), hash: game.hash() }]) {
+      out.push(KINDS.indexOf(e.k)); num(e.d);
+      if (e.k === 'fire') num(e.angle < 0 ? -2 * e.angle - 1 : 2 * e.angle);
+      if (e.k === 'end') { num(e.score); num(e.balls); num(e.goals); word(e.hash); }
+      if (e.k === 'stop') { num(e.phase); word(e.hash); }
+      if (e.k === 'error') { const m = String(e.message).slice(0, 300); num(m.length); for (const ch of m) out.push(ch.charCodeAt(0) & 127); }
+    }
+    word(fnv(out));
+    return 'RP1.' + btoa(String.fromCharCode(...out)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  // Finds a replay anywhere in the text, even if a chat app wrapped it over several lines. Null if there is none, or it is damaged.
+  function decodeReplay(text) {
+    text = String(text || '');
+    for (const t of [text, text.replace(/\s+/g, '')]) {
+      const m = t.match(/RP1\.([\w-]+)/); if (!m) continue;
+      try {
+        const b = Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0)); let i = 0;
+        const word = () => { i += 4; return (b[i - 4] | b[i - 3] << 8 | b[i - 2] << 16 | b[i - 1] << 24) >>> 0; };
+        const num = () => { let v = 0, k = 1; for (;;) { if (i >= b.length) throw 0; const q = b[i++]; v += (q & 127) * k; if (q < 128) return v; k *= 128; } };
+        i = b.length - 4; const sum = word(); if (fnv(b.slice(0, -4)) !== sum) continue;
+        i = 0; const build = word(), code = String.fromCharCode(...b.slice(4, 14)), log = []; i = 14;
+        while (i < b.length - 4) {
+          const e = { k: KINDS[b[i++]], d: num() };
+          if (e.k === 'fire') { const z = num(); e.angle = z % 2 ? -(z + 1) / 2 : z / 2; }
+          if (e.k === 'end') { e.score = num(); e.balls = num(); e.goals = num(); e.hash = word(); }
+          if (e.k === 'stop') { e.phase = PHASES[num()]; e.hash = word(); }
+          if (e.k === 'error') { const n = num(); e.message = String.fromCharCode(...b.slice(i, i + n)); i += n; }
+          log.push(e);
+        }
+        return { build, code, cfg: decode(code), log };
+      } catch (e) { /* damaged: try the next reading */ }
+    }
+    return null;
+  }
+  // Plays a replay by running the real game with the recorded inputs, checking every recorded result on the way.
+  class Player {
+    constructor(replay) { this.replay = replay; this.game = new Game(replay.cfg); this.done = false; this.diverged = null; this.total = replay.log.filter(e => e.k === 'fire').length; }
+    get next() { return this.replay.log[this.game.log.length]; }
+    differ(e, what) { if (!this.diverged) this.diverged = { entry: this.game.log.length, shot: this.game.shots, what }; }
+    // One physics step, plus any inputs due before it. Returns false once the recording is over.
+    step() {
+      const g = this.game;
+      while (!this.done) {
+        const e = this.next;
+        if (!e) { this.done = true; break; }
+        if (e.k === 'end' || g.since < e.d) break;
+        if (g.since > e.d) this.differ(e, `${e.k} is late`);
+        if (e.k === 'fire') { g.setAngle(e.angle / 1e5); if (g.phase !== 'aim') { this.differ(e, 'ball still in play at the next shot'); break; } if (!g.fire()) { this.differ(e, 'could not fire'); this.done = true; } }
+        else if (e.k === 'undo') { if (!g.undo()) { this.differ(e, 'nothing to undo'); this.done = true; } }
+        else if (e.k === 'error') { this.error = e.message; g.step(); g.record({ k: 'error', message: e.message }); this.done = true; } // the crash should happen in that step; if not, the error is still reported
+        else { if (g.hash() !== e.hash) this.differ(e, 'final state differs'); this.done = true; }
+      }
+      if (this.done) return false;
+      const n = g.log.length, want = this.next;
+      g.step();
+      if (g.log.length > n) {
+        const got = g.log[n];
+        if (want.k !== 'end') this.differ(want, `shot ended where the recording has ${want.k}`);
+        else if (got.hash !== want.hash || got.d !== want.d) this.differ(want, `recorded ${want.score} points, ${want.balls} balls, ${want.goals} orange after ${want.d} steps; got ${got.score}, ${got.balls}, ${got.goals} after ${got.d}`);
+      } else if (g.since > want.d + 240 * 60) { this.differ(want, `still waiting for ${want.k}`); this.done = true; }
+      return !this.done;
+    }
+  }
+
+  // build is the fingerprint of this script's own text, filled in by whoever loads it.
+  const api = { build: 0, fnv, encodeReplay, decodeReplay, Player, DT, SEEDS, SIZES, DIFFS, POWERS, PATTERNS, BALL_R, LAUNCH_Y, encode, decode, generate, placePegs, rngFrom, powerCount, Game };
+  return api;
 })();
 </script>
 <script>
@@ -696,6 +964,7 @@ const Core = (() => {
 // ============================================================
 (() => {
   const $ = id => document.getElementById(id);
+  Core.build = Core.fnv($('core').textContent); // stamped into replays, so the version that made one can be found again
   const { SIZES, DIFFS, POWERS, PATTERNS, DT, LAUNCH_Y } = Core, TAU = Math.PI * 2;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const newSeed = () => Math.floor(Math.random() * Core.SEEDS);
@@ -809,6 +1078,12 @@ const Core = (() => {
   const stamp = (g, s, x, y, k = 1) => g.drawImage(s, x - s.half * k, y - s.half * k, s.half * 2 * k, s.half * 2 * k);
   const glow = color => sprite('glow' + color, 32, g => { g.fillStyle = grad(g, 0, 0, 0, 0, 0, 32, [0, color + 'ff'], [0.25, color + '88'], [0.6, color + '22'], [1, color + '00']); g.fillRect(-32, -32, 64, 64); });
 
+  // A riveted steel cage over the lamp: one hit to break it, one more for the peg.
+  function paintCage(g, r) {
+    const l = g.createLinearGradient(-r, -r, r, r); l.addColorStop(0, '#d2d0c8'); l.addColorStop(0.5, '#77756e'); l.addColorStop(1, '#2d2b28');
+    for (const [c, w, o] of [['#080706', 5, 0.7], [l, 3.6, 0]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(o, o, r - 0.6, 0, TAU); g.stroke(); g.lineWidth = w - 0.9; g.beginPath(); for (const a of [0.6, 0.6 + Math.PI / 2]) { g.moveTo(o - Math.cos(a) * r, o - Math.sin(a) * r); g.lineTo(o + Math.cos(a) * r, o + Math.sin(a) * r); } g.stroke(); }
+    for (let i = 0; i < 4; i++) { const a = 0.6 + i * Math.PI / 2, x = Math.cos(a) * r, y = Math.sin(a) * r; g.fillStyle = '#0a0a0a'; disc(g, x + 0.4, y + 0.5, 2.1); g.fillStyle = '#c9c4ba'; disc(g, x, y, 1.6); }
+  }
   function paintLamp(g, type, r, power, lit) {
     const [body, deep, core] = COLORS[type];
     g.fillStyle = grad(g, 3, 5, r * 0.5, 3, 5, r * 1.5, [0, 'rgba(0,0,0,.75)'], [0.55, 'rgba(0,0,0,.45)'], [1, 'rgba(0,0,0,0)']); disc(g, 3, 5, r * 1.5);
@@ -839,13 +1114,18 @@ const Core = (() => {
     s('#121212', r); s(p.type === 'special' ? '#a98345' : '#7f7f7c', r - 0.5, -0.4, -0.3); s('#26241f', r - 1.1, 0.4, 0.4);
     if (p.type === 'steel') { s('#58524a', r - 1.6); s('#8b8780', r - 2.8, -0.8, -0.5); s('rgba(140,69,28,.55)', 1.6, 1.8, 0.8); return; }
     s(lit ? body : deep, r - 1.6); s(lit ? core : body, r - 2.8, lit ? 0 : -0.5, lit ? 0 : -0.3);
+    if (p.armor) { // steel clamps across the tube
+      const L = Math.hypot(p.hx, p.hy), nx = -p.hy / L, ny = p.hx / L;
+      for (const u of [-0.95, 0, 0.95]) for (const [c, w, o] of [['#080706', 5.4, 0.6], ['#a5a199', 3.4, 0]]) { g.strokeStyle = c; g.lineWidth = w; const x = p.x + p.hx * u + o, y = p.y + p.hy * u + o; g.beginPath(); g.moveTo(x - nx * r, y - ny * r); g.lineTo(x + nx * r, y + ny * r); g.stroke(); }
+      return;
+    }
     if (p.type === 'orange' || lit) s(lit ? '#fff' : '#ffd07a', 1.2);
     else s('rgba(255,255,255,.4)', 0.6, -2, -1);
   }
   function drawPeg(g, p, now) {
     if (p.gone) return;
     const round = !p.hx && !p.hy; g.lineCap = 'round';
-    if (round) stamp(g, sprite(`${p.type}|${p.power || ''}|${p.r}|${!!p.lit}`, p.r * 2 + 6, x => paintLamp(x, p.type, p.r, p.power, p.lit)), p.x, p.y);
+    if (round) stamp(g, sprite(`${p.type}|${p.power || ''}|${p.r}|${!!p.lit}|${p.armor || 0}`, p.r * 2 + 6, x => { paintLamp(x, p.type, p.r, p.power, p.lit); if (p.armor) paintCage(x, p.r); }), p.x, p.y);
     else {
       drawBar(g, p);
       if (p.power) stamp(g, sprite(`hub|${p.power}|${!!p.lit}`, 26, x => paintLamp(x, 'special', 12.5, p.power, p.lit)), p.x, p.y);
@@ -922,6 +1202,9 @@ const Core = (() => {
           case 'hit': { const n = Math.min(e.n - 1, 27); tone(note(n), 0.35, 0.26); tone(note(n) * 2, 0.18, 0.1, 'sine'); if (e.p.type === 'orange') tone(note(n + 2), 0.45, 0.16); break; }
           case 'tick': if (ac && ac.currentTime - lastTick > 0.05) { lastTick = ac.currentTime; tone(e.p ? 900 : 240, 0.05, 0.08, 'sine'); } break;
           case 'pop': tone(520 + Math.random() * 120, 0.06, 0.1, 'sine', 900); break;
+          case 'crack': hiss(0.12, 0.5, 7000, 1500); tone(1250, 0.22, 0.14, 'square', 900); tone(1870, 0.3, 0.1, 'triangle', 1700); break;
+          case 'spread': tone(150, 0.7, 0.35, 'sawtooth', 60); break;
+          case 'undo': tone(700, 0.22, 0.16, 'sine', 220); break;
           case 'free': run([7, 9, 11, 14], 0.07); break;
           case 'mult': run([4, 8, 11], 0.05, 0.2); break;
           case 'drain': tone(200, 0.3, 0.2, 'sine', 70); break;
@@ -940,7 +1223,9 @@ const Core = (() => {
   // ---------- menu ----------
   // pattern 0 in the menu means "surprise": it resolves to a real pattern from the seed, and the code stores that.
   const sel = { size: 1, diff: 1, pattern: 0, mask: 255, seed: newSeed() };
-  const cfgOf = () => ({ ...sel, pattern: sel.pattern || 1 + sel.seed % PATTERNS.length });
+  // Surprise only draws from the hard patterns on Hard and above.
+  const TAME = PATTERNS.filter(p => !p.hard).length;
+  const cfgOf = () => ({ ...sel, pattern: sel.pattern || 1 + sel.seed % (sel.diff > 1 ? PATTERNS.length : TAME) });
   let level, previewArt, previewT = 0;
 
   function group(box, names, key, make) {
@@ -970,11 +1255,13 @@ const Core = (() => {
     $('reroll').onclick = () => { sel.seed = newSeed(); refresh(); };
     $('preview').onclick = () => { sel.seed = newSeed(); refresh(); };
     $('play').onclick = () => start(cfgOf());
-    $('copy').onclick = () => copyLink(level.code, $('copy'));
+    $('copy').onclick = () => copyText(linkTo(level.code), $('copy'));
     $('code').oninput = () => {
-      const c = Core.decode($('code').value);
-      if (c) { Object.assign(sel, c); $('code').blur(); refresh(); $('codeMsg').textContent = 'Level loaded.'; }
-      else { $('code').classList.add('bad'); $('codeMsg').textContent = 'Paste or type a full 10-character code.'; }
+      const text = $('code').value, c = Core.decode(text), rp = Core.decodeReplay(text);
+      if (rp) { $('code').blur(); watch(rp); }
+      else if (text.includes('RP1.')) { $('code').classList.add('bad'); $('codeMsg').textContent = 'That replay is damaged or cut short. Copy it again, all of it.'; }
+      else if (c) { Object.assign(sel, c); $('code').blur(); refresh(); $('codeMsg').textContent = 'Level loaded.'; }
+      else { $('code').classList.add('bad'); $('codeMsg').textContent = 'Paste a 10-character level code, a link or a replay.'; }
     };
     $('code').onfocus = () => $('code').select();
     $('code').onblur = () => { if (!Core.decode($('code').value)) refresh(); };
@@ -985,8 +1272,9 @@ const Core = (() => {
     press('sizes', sel.size); press('diffs', sel.diff); press('patterns', sel.pattern);
     [...$('powers').children].forEach((b, i) => b.setAttribute('aria-pressed', !!(sel.mask >> i & 1)));
     $('allPowers').textContent = sel.mask ? 'Turn all off' : 'Turn all on';
-    $('diffNote').textContent = `${level.balls} balls, ${level.goals} orange pegs` + (level.diff.steel ? ', steel pegs that never clear' : '') + (level.diff.reach < 1 ? ', short aim line' : '') + '.';
-    $('code').value = level.code; $('code').classList.remove('bad'); $('codeMsg').textContent = 'Same code, same level. Every time.';
+const d = level.diff, armored = level.pegs.filter(p => p.armor).length;
+    $('diffNote').textContent = [`${level.balls} balls, ${level.goals} orange pegs.`, armored && `${armored === level.goals ? 'All' : armored} of them caged: hit twice.`, d.spread && 'A shot that clears no orange turns another peg orange.', d.miss && 'No refund for a total miss.', !d.miss && d.steel && 'Steel pegs never clear.', d.reach < 1 && (d.reach < 0.2 ? 'Almost no aim line.' : 'Short aim line.')].filter(Boolean).join(' ');
+    $('code').value = level.code; $('code').classList.remove('bad'); $('codeMsg').textContent = 'Same code, same level. Replays can be pasted here too.';
     setHash(level.code); tint(level);
   }
   function tint(lv) { const b = boardOf(lv); document.documentElement.style.setProperty('--bg', b[0]); document.documentElement.style.setProperty('--bg2', b[2]); document.querySelector('meta[name=theme-color]').content = b[0]; }
@@ -1002,10 +1290,11 @@ const Core = (() => {
     for (const p of level.pegs) drawPeg(g, p, 0);
     drawLauncher(g, level.W, 0, true);
   }
-  async function copyLink(code, btn) {
-    const url = location.href.split('#')[0] + '#' + code, was = btn.textContent; let ok = true;
-    try { await navigator.clipboard.writeText(url); }
-    catch (e) { const t = el('textarea', { value: url }); document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
+  const linkTo = code => location.href.split('#')[0] + '#' + code;
+  async function copyText(text, btn) {
+    const was = btn.dataset.label || (btn.dataset.label = btn.textContent); let ok = true;
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) { const t = el('textarea', { value: text }); document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
     btn.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { btn.textContent = was; }, 1400);
   }
 
@@ -1014,14 +1303,17 @@ const Core = (() => {
   let game = null, art = null, k = 1, dpr = 1, acc = 0, paused = false, over = 0;
   let parts = [], texts = [], bolts = [], rings = [], shake = 0, cam = { x: 0, y: 0, z: 1 }, speed = 1, held = 0, nudge = 0, nudgeFor = 0, shownScore = 0, banner = null, trail = [], fxT = 0;
 
-  function start(cfg) {
-    game = new Core.Game(cfg);
+  let play = null, rate = 1, reelPaused = false, crashed = null; // play: the Player while a replay is running
+  const start = cfg => begin(new Core.Game(cfg), null);
+  const watch = rp => { rate = 1; reelPaused = false; const p = new Core.Player(rp); begin(p.game, p); };
+  function begin(g2, player) {
+    game = g2; play = player; crashed = null;
     parts = []; texts = []; bolts = []; rings = []; trail = []; shake = 0; acc = 0; held = 0; nudge = 0; shownScore = 0; banner = null; over = 0; speed = 1; fxT = 0;
     cam = { x: game.W / 2, y: game.H / 2, z: 1 };
-    $('menu').hidden = true; $('game').hidden = false; closeCard();
+    $('menu').hidden = true; $('game').hidden = false; $('game').classList.toggle('watching', !!play); closeCard(); reel();
     setHash(game.level.code); tint(game.level); fit();
   }
-  function toMenu() { game = null; closeCard(); $('game').hidden = true; $('menu').hidden = false; refresh(); }
+  function toMenu() { game = play = null; closeCard(); $('game').hidden = true; $('menu').hidden = false; refresh(); }
   function fit() {
     if (!game) return;
     const s = $('stage'), room = 6;
@@ -1031,6 +1323,38 @@ const Core = (() => {
   }
   addEventListener('resize', fit);
 
+  function undo() {
+    if (!game || play || crashed || !game.undo()) return;
+    over = 0; banner = null; acc = 0; held = 0; closeCard();
+  }
+  // ---- replay controls ----
+  function reel() {
+    if (!play) return;
+    const d = play.diverged, end = play.done || crashed;
+    $('reelInfo').textContent = crashed ? 'Crash reproduced: ' + crashed.message : play.error ? 'The recording broke here: ' + play.error.split(' | ')[0] : d ? `Differs from the recording since shot ${d.shot}` + (play.replay.build !== Core.build ? ' (made by another version)' : '') : end ? 'End of replay' : `Replay: shot ${Math.max(1, game.shots)} of ${play.total}` + (game.undos ? `, ${game.undos} undone` : '');
+    $('reelInfo').classList.toggle('warn', !!(d || crashed || play.error));
+    $('reelPlay').textContent = end ? 'Again' : reelPaused ? 'Play' : 'Pause'; $('reelRate').textContent = rate + '×'; $('reelNext').disabled = !!end;
+    $('reelTake').disabled = !!crashed || game.phase === 'won' || game.phase === 'lost';
+  }
+  function reelPlay() { if (play.done || crashed) return watch(play.replay); reelPaused = !reelPaused; reel(); }
+  // Runs ahead, unseen, until the next shot is fired.
+  function reelNext() {
+    const n = game.shots + game.undos * 1e3, stop = 240 * 200;
+    guard(() => { for (let i = 0; i < stop && play.step() && (game.shots + game.undos * 1e3 === n || game.phase !== 'fly'); i++) game.events.length = 0; });
+    game.events.length = 0; trail = []; texts = []; parts = []; banner = null; reelPaused = false; reel();
+  }
+  // From here on it is an ordinary game that starts where the replay was.
+  function reelTake() { play = null; $('game').classList.remove('watching'); acc = 0; fit(); if (game.phase === 'won' || game.phase === 'lost') endCard(); }
+  // If the game itself breaks, stop and offer the replay instead of freezing.
+  function guard(fn) {
+    try { fn(); } catch (e) {
+      console.error(e); crashed = e;
+      if (play) { reel(); return; }
+      try { game.record({ k: 'error', message: e.stack ? e.message + ' | ' + e.stack.split('\n').slice(0, 3).join(' ') : e }); } catch (_) { /* keep what we have */ }
+      card(el('h3', { textContent: 'The game broke' }), el('p', { textContent: 'Copy the replay and send it along: it reproduces exactly what happened.' }), replayBtn('go'), el('div', { className: 'two' }, btn('Restart', '', again), btn('Menu', 'quiet', toMenu)));
+    }
+  }
+
   const say = (x, y, s, size = 20, color = '#fff', life = 1.1) => texts.push({ x: Math.max(70, Math.min(game.W - 70, x)), y, s, size, color, life, max: life });
   function burst(x, y, color, n, v = 200) { if (parts.length > 500) return; for (let i = 0; i < n; i++) { const a = Math.random() * TAU, q = v * (0.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * q, vy: Math.sin(a) * q, r: 0.6 + Math.random() * 1.5, life: 0.4 + Math.random() * 0.5, color }); } }
   function react(e) {
@@ -1039,6 +1363,9 @@ const Core = (() => {
     switch (e.type) {
       case 'fire': burst(game.W / 2 + Math.sin(game.angle) * 46, LAUNCH_Y + Math.cos(game.angle) * 46, CREAM, 10, 130); break;
       case 'hit': burst(p.x, p.y, p.type === 'orange' ? '#ffb04a' : '#ffe2b0', p.type === 'orange' ? 16 : 6, 210); break;
+      case 'crack': burst(p.x, p.y, '#d8dde0', 18, 260); rings.push({ x: p.x, y: p.y, r: 8, to: 26, life: 0.25 }); break;
+      case 'spread': say(p.x, p.y - 20, 'It spreads', 26, '#ff8a3a', 1.6); burst(p.x, p.y, '#ff5a10', 30, 240); rings.push({ x: p.x, y: p.y, r: 60, to: 10, life: 0.4 }); break;
+      case 'undo': parts = []; texts = []; trail = []; bolts = []; rings = []; if (play) say(game.W / 2, game.H * 0.42, 'Undo', 34, CREAM, 0.9); break;
       case 'pop': burst(p.x, p.y, COLORS[p.type][0], 6, 150); break;
       case 'power': say(p.x, p.y - 20, POWERS.find(q => q.id === e.power).name + '!', 26, '#9fe0ae');
         if (e.power === 'bomb') { rings.push({ x: p.x, y: p.y, r: 20, to: 100, life: 0.4 }); burst(p.x, p.y, '#ffc15e', 40, 420); shake = 10; } else rings.push({ x: p.x, y: p.y, r: 10, to: 46, life: 0.35 });
@@ -1050,23 +1377,31 @@ const Core = (() => {
       case 'fever': banner = { s: 'Board cleared!', life: 2.6, big: true }; shake = 8; for (let i = 0; i < 5; i++) burst(p.x, p.y, ['#ff7a1f', '#ffb04a', '#ffe2b0', '#ff5a10', '#fff6de'][i], 26, 480); break;
       case 'slot': say(e.x, game.H - 60, e.v.toLocaleString('en'), 34, '#ffc15e', 1.8); burst(e.x, game.H - 20, '#ffc15e', 50, 520); break;
       case 'tally': if (e.s) say(game.W / 2, game.H * 0.45, `${e.n} pegs  +${e.s.toLocaleString('en')}`, 28, CREAM, 1.5); break;
-      case 'won': case 'lost': over = e.type === 'won' ? 1.1 : 0.7; break;
+      case 'won': case 'lost': if (!play) over = e.type === 'won' ? 1.1 : 0.7; break;
     }
   }
 
   function tick(dt) {
     if (over > 0) { over -= dt; if (over <= 0) endCard(); }
-    if (nudge && game.phase === 'aim') { nudgeFor += dt; game.setAngle(game.angle + nudge * dt * Math.min(0.5, 0.04 + Math.max(0, nudgeFor - 0.25) * 0.4)); }
+    if (nudge && !play && game.phase === 'aim') { nudgeFor += dt; game.setAngle(game.angle + nudge * dt * Math.min(0.5, 0.04 + Math.max(0, nudgeFor - 0.25) * 0.4)); }
     const near = game.closeCall();
     if (game.phase === 'fly') held = pressing() ? held + dt : 0;
-    const want = near ? 0.22 : game.fever && game.phase === 'fly' ? 0.6 : held > 0.22 ? 2.6 : 1;
+    const want = near ? 0.22 : game.fever && game.phase === 'fly' ? 0.6 : held > 0.22 ? 2.6 : 1, halt = play && (reelPaused || play.done || crashed);
     speed += (want - speed) * Math.min(1, dt * (want < speed ? 14 : 5));
-    acc += dt * speed;
+    if (halt) acc = 0; else acc += dt * speed * (play ? rate : 1);
+    if (play && !halt && game.phase === 'aim') { // swing towards the recorded aim, and hurry through long pauses for thought
+      const n = play.next;
+      if (n && n.k === 'fire') game.setAngle(game.angle + (n.angle / 1e5 - game.angle) * Math.min(1, dt * 5 * rate));
+      const wait = n ? (n.d - game.since) * DT : 0; if (wait > 1) acc += Math.min((wait - 1) * Math.min(1, dt * 5), 8);
+    }
+    const seen = game.shots + game.undos * 1e3;
     while (acc >= DT) {
-      game.step(); acc -= DT;
-      if (Math.round(game.t / DT) % 4 === 0) for (const b of game.balls) trail.push({ x: b.x, y: b.y, r: b.r, life: 0.22, c: b.fire > 0 ? '#ff8a2a' : b.magnet > 0 ? '#d8483a' : b.ghost ? '#9fb0d8' : '#aab0b4' });
+      acc -= DT;
+      if (play) { if (!play.step()) { acc = 0; reel(); } } else game.step();
+      if (Math.round(game.t / DT) % 4 === 0) for (const b of game.balls) if (trail.length < 900) trail.push({ x: b.x, y: b.y, r: b.r, life: 0.22, c: b.fire > 0 ? '#ff8a2a' : b.magnet > 0 ? '#d8483a' : b.ghost ? '#9fb0d8' : '#aab0b4' });
       if (game.events.length) game.events.splice(0).forEach(react);
     }
+    if (play && seen !== game.shots + game.undos * 1e3) reel();
     // camera
     const z = near && !calm ? 1.9 : 1, tx = near ? near.x : game.W / 2, ty = near ? near.y : game.H / 2, q = Math.min(1, dt * 7);
     cam.z += (z - cam.z) * q; cam.x += (tx - cam.x) * q; cam.y += (ty - cam.y) * q;
@@ -1080,6 +1415,7 @@ const Core = (() => {
     if (banner && (banner.life -= dt) <= 0) banner = null;
     const total = game.score + game.shotScore; shownScore += (total - shownScore) * Math.min(1, dt * 12); if (Math.abs(total - shownScore) < 1) shownScore = total;
     $('balls').textContent = game.ballsLeft; $('goals').textContent = game.goalsLeft; $('mult').textContent = '×' + game.mult; $('score').textContent = Math.round(shownScore).toLocaleString('en');
+    $('undo').disabled = !game.snaps.length;
     const fb = $('fire'), done = game.phase === 'won' || game.phase === 'lost', label = done || game.phase === 'aim' ? 'Fire' : 'Hold to speed up';
     if (fb.textContent !== label) fb.textContent = label; if (fb.disabled !== done) fb.disabled = done;
   }
@@ -1144,10 +1480,10 @@ s = String(s).toUpperCase(); size *= 1.12; g.font = `700 ${size}px ${FONT}`; g.t
     for (const p of parts) { g.globalAlpha = Math.min(1, p.life * 3); g.strokeStyle = p.color; g.lineWidth = p.r; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); g.stroke(); }
     g.globalCompositeOperation = 'source-over';
     // text ignores the zoom so it always reads the same size
-    for (const t of texts) { g.globalAlpha = Math.min(1, t.life * 3); text(t.s, t.x, t.y, t.size / Math.min(1, k * 1.25) / cam.z, t.color); }
+    for (const t of texts) { g.globalAlpha = Math.min(1, t.life * 3); const size = t.size / Math.min(1, k * 1.25) / cam.z; g.font = `700 ${size * 1.12}px ${FONT}`; const half = g.measureText(t.s.toUpperCase()).width / 2 + 8; text(t.s, Math.max(half, Math.min(W - half, t.x)), t.y, size, t.color); }
     g.globalAlpha = 1;
     if (banner) { g.setTransform(u, 0, 0, u, 0, 0); g.globalAlpha = Math.min(1, banner.life * 3); text(banner.s, W / 2, H * 0.36, (banner.big ? W / 9 : W / 12), '#ffc15e'); g.globalAlpha = 1; }
-    if (!game.shots && game.phase === 'aim' && fxT > 0.6) { g.setTransform(u, 0, 0, u, 0, 0); text(document.body.classList.contains('touch') ? 'Drag to aim, then press Fire' : 'Move to aim, click to fire', W / 2, 106, 19 / Math.min(1, k * 1.25), CREAM); }
+    if (!game.shots && !game.undos && !play && game.phase === 'aim' && fxT > 0.6) { g.setTransform(u, 0, 0, u, 0, 0); text(document.body.classList.contains('touch') ? 'Drag to aim, then press Fire' : 'Move to aim, click to fire', W / 2, 106, 19 / Math.min(1, k * 1.25), CREAM); }
   }
 
   // ---------- cards ----------
@@ -1155,29 +1491,33 @@ s = String(s).toUpperCase(); size *= 1.12; g.font = `700 ${size}px ${FONT}`; g.t
   function closeCard() { $('veil').hidden = true; paused = false; }
   const btn = (label, cls, onclick) => el('button', { className: 'btn ' + cls, textContent: label, onclick });
   const levelLine = () => { const c = game.level.cfg; return el('p', { className: 'lvl' }, game.level.code, el('small', { textContent: `${PATTERNS[c.pattern - 1].name}, ${SIZES[c.size].name.toLowerCase()}, ${DIFFS[c.diff].name.toLowerCase()}` })); };
-  const copyBtn = () => { const b = btn('Copy link', 'quiet', () => copyLink(game.level.code, b)); return b; };
+  const copyBtn = () => { const b = btn('Copy link', 'quiet', () => copyText(linkTo(game.level.code), b)); return b; };
+  const replayBtn = (cls = 'quiet') => { const b = btn('Copy replay', cls, () => copyText(Core.encodeReplay(game), b)); return b; };
+  const soundBtn = () => { const label = () => Sound.on ? 'Sound: on' : 'Sound: off', b = btn(label(), 'quiet', () => { Sound.toggle(); b.textContent = label(); }); return b; };
   const again = () => start(game.level.cfg);
   // "New level" keeps your settings; a surprise pattern gets re-rolled along with the seed.
   const fresh = () => { sel.seed = newSeed(); start(cfgOf()); };
   function pauseCard() {
-    if (!game || paused || over > 0 || game.phase === 'won' || game.phase === 'lost') return;
-    card(el('h3', { textContent: 'Paused' }), levelLine(), btn('Resume', 'go', closeCard), el('div', { className: 'two' }, btn('Restart', '', again), btn('New level', '', fresh)), el('div', { className: 'two' }, copyBtn(), btn('Menu', 'quiet', toMenu)));
+    if (!game || play || paused || over > 0 || game.phase === 'won' || game.phase === 'lost') return;
+card(el('h3', { textContent: 'Paused' }), levelLine(), btn('Resume', 'go', closeCard), el('div', { className: 'two' }, btn('Restart', '', again), btn('New level', '', fresh)), el('div', { className: 'two' }, copyBtn(), replayBtn()), el('div', { className: 'two' }, soundBtn(), btn('Menu', 'quiet', toMenu)));
   }
   function endCard() {
     const won = game.phase === 'won', dl = el('dl'), n = v => v.toLocaleString('en');
     const row = (a, b) => dl.append(el('dt', { textContent: a }), el('dd', { textContent: b }));
     if (!won) row('Orange pegs left', game.goalsLeft);
     row('Shots taken', game.shots); row('Best shot', n(game.best)); row('Free balls earned', game.freeBalls);
+    if (game.undos) row('Undos used', game.undos);
     if (won) row(`Unused balls (${game.ballsLeft})`, '+' + n(game.ballBonus));
     card(el('h3', { textContent: won ? 'Level cleared' : game.goalsLeft <= 3 ? 'So close' : 'Out of balls' }), el('div', { className: 'big', textContent: n(game.score) }), dl, levelLine(),
-      btn('New level', 'go', fresh), el('div', { className: 'two' }, btn(won ? 'Play again' : 'Try again', '', again), copyBtn()), btn('Menu', 'quiet', toMenu));
+      btn('New level', 'go', fresh), el('div', { className: 'two' }, btn('Undo shot', '', undo), btn(won ? 'Play again' : 'Try again', '', again)),
+      el('div', { className: 'two' }, btn('Watch replay', 'quiet', () => watch(Core.decodeReplay(Core.encodeReplay(game)))), replayBtn()), el('div', { className: 'two' }, copyBtn(), btn('Menu', 'quiet', toMenu)));
   }
 
   // ---------- input ----------
   const keys = new Set(); let mouseHeld = false, padHeld = false;
   const pressing = () => mouseHeld || padHeld || keys.has(' ');
-  const shoot = () => { if (game && !paused && game.phase === 'aim') { game.fire(); held = 0; mouseHeld = padHeld = false; keys.delete(' '); } };
-  const aim = e => { if (!game || paused || game.phase !== 'aim') return; const r = cv.getBoundingClientRect(); game.aimAt((e.clientX - r.left) / k, (e.clientY - r.top) / k); };
+  const shoot = () => { if (game && !play && !paused && game.phase === 'aim') { game.fire(); held = 0; mouseHeld = padHeld = false; keys.delete(' '); } };
+  const aim = e => { if (!game || play || paused || game.phase !== 'aim') return; const r = cv.getBoundingClientRect(); game.aimAt((e.clientX - r.left) / k, (e.clientY - r.top) / k); };
   addEventListener('pointerdown', e => { Sound.wake(); if (e.pointerType !== 'mouse' && !document.body.classList.contains('touch')) { document.body.classList.add('touch'); fit(); } }, true);
   addEventListener('click', () => Sound.wake(), true); // iOS only unlocks audio on some gestures
   if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
@@ -1191,10 +1531,16 @@ s = String(s).toUpperCase(); size *= 1.12; g.font = `700 ${size}px ${FONT}`; g.t
   cv.addEventListener('contextmenu', e => e.preventDefault()); $('pad').addEventListener('contextmenu', e => e.preventDefault());
   $('fire').addEventListener('pointerdown', () => { if (game && game.phase === 'aim') shoot(); else padHeld = true; });
   $('fire').addEventListener('click', e => { if (e.detail === 0) shoot(); });
-  const startNudge = d => { if (game && game.phase === 'aim') { nudge = d; nudgeFor = 0; game.setAngle(game.angle + d * 0.004); } };
+  const startNudge = d => { if (game && !play && !paused && game.phase === 'aim') { nudge = d; nudgeFor = 0; game.setAngle(game.angle + d * 0.004); } };
   $('nudgeL').addEventListener('pointerdown', () => startNudge(-1)); $('nudgeR').addEventListener('pointerdown', () => startNudge(1));
   addEventListener('keydown', e => {
-    if (!game || e.metaKey || e.ctrlKey) return;
+    if (!game) return;
+    if (e.key.toLowerCase() === 'z' && !e.altKey && !paused) { e.preventDefault(); if (!e.repeat) undo(); return; }
+    if (e.metaKey || e.ctrlKey) return;
+    if (play) {
+      if (e.key === 'Escape') toMenu(); else if (e.key === ' ') { e.preventDefault(); if (!e.repeat) reelPlay(); } else if (e.key === 'ArrowRight') { if (!$('reelNext').disabled) reelNext(); }
+      return;
+    }
     if (e.key === 'Escape') { if (!paused) pauseCard(); else if (game.phase !== 'won' && game.phase !== 'lost') closeCard(); return; }
     if (paused || (e.target.closest && e.target.closest('button') && e.key === ' ' && e.target.closest('#hud'))) return;
     if (e.key === ' ') { e.preventDefault(); if (e.repeat) return; if (game.phase === 'aim') shoot(); else keys.add(' '); }
@@ -1202,22 +1548,26 @@ s = String(s).toUpperCase(); size *= 1.12; g.font = `700 ${size}px ${FONT}`; g.t
   });
   addEventListener('keyup', e => { keys.delete(e.key); if (e.key.startsWith('Arrow')) nudge = 0; });
   $('pause').onclick = pauseCard;
-  $('mute').onclick = () => { Sound.toggle(); $('waves').style.display = Sound.on ? '' : 'none'; $('mute').setAttribute('aria-label', Sound.on ? 'Mute sound' : 'Unmute sound'); };
+$('undo').onclick = undo;
+  $('reelPlay').onclick = reelPlay; $('reelNext').onclick = reelNext; $('reelTake').onclick = reelTake; $('reelExit').onclick = toMenu;
+  $('reelRate').onclick = () => { rate = rate >= 4 ? 0.25 : rate * 2; reel(); };
+  for (const b of $('reel').querySelectorAll('button')) b.addEventListener('keydown', e => { if (e.key === ' ') e.preventDefault(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && game && game.phase === 'fly') pauseCard(); });
-  addEventListener('hashchange', () => { const c = Core.decode(location.hash); if (c) { Object.assign(sel, c); if (game) start(c); else refresh(); } });
+  addEventListener('hashchange', () => { const rp = Core.decodeReplay(location.hash); if (rp) return watch(rp); const c = Core.decode(location.hash); if (c) { Object.assign(sel, c); if (game) start(c); else refresh(); } });
 
   // ---------- go ----------
   buildMenu();
-  const linked = Core.decode(location.hash); if (linked) Object.assign(sel, linked);
+  const linked = Core.decode(location.hash), linkedReplay = Core.decodeReplay(location.hash); if (linked) Object.assign(sel, linked);
   refresh();
   if (linked) $('codeMsg').textContent = 'Level loaded from the link.';
+  if (linkedReplay) watch(linkedReplay);
   let last = performance.now();
   requestAnimationFrame(function loop(now) {
     requestAnimationFrame(loop);
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
     if (!game) return drawPreview(dt);
-    if (!paused) tick(dt);
-    if (game) draw();
+    if (!paused) guard(() => tick(dt));
+    if (game && !(crashed && !play)) guard(draw);
   });
 })();
 </script>
