@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // node tools/check.js levels     codes and level generation
 // node tools/check.js replays    undo and replays
+// node tools/check.js physics    nothing but bounces and gravity may accelerate a ball upwards
 // node tools/check.js play D N   win rates of three bots on difficulty D (0-7), N games each
 const core = require('./core'), Core = core.current(), [mode, D, N] = [process.argv[2] || 'levels', +process.argv[3] || 0, +process.argv[4] || 12];
 const rnd = Core.rngFrom(4321 + D), P = Core.PATTERNS.length, DN = Core.DIFFS.length;
@@ -53,7 +54,7 @@ if (mode === 'levels') {
   }
 } else if (mode === 'replays') {
   // Games full of undos, mid-shot stops and odd timings must replay to the identical state.
-  let games = 0, undos = 0, len = 0;
+  let games = 0, undos = 0, len = 0, jumps = 0;
   for (let i = 0; i < 69; i++) {
     const g = new Core.Game(any({ mask: 255, pattern: 1 + i % P, diff: i % DN }));
     for (let s = 0; s < 14 && g.phase !== 'won'; s++) {
@@ -67,10 +68,25 @@ if (mode === 'levels') {
     if (!r) { fail('replay did not decode'); continue; }
     while (pl.step()) { /* run */ }
     if (pl.diverged || pl.game.hash() !== g.hash() || pl.game.score !== g.score || pl.game.undos !== g.undos) fail(`replay differs ${g.level.code} ${JSON.stringify(pl.diverged)}`);
+    // Jumping to a point must give the same state as playing up to it.
+    const tape = new Core.Tape(r), straight = new Core.Player(r), stops = []; while (straight.step()) if (straight.game.phase === 'fly' && rnd() < 0.001) stops.push([straight.clock, straight.game.hash()]);
+    if (Math.abs(straight.clock - tape.length) > 0.01) fail(`timeline length ${tape.length} but played ${straight.clock}`);
+    for (const [c, h] of stops.sort(() => rnd() - 0.5).slice(0, 12)) { tape.seek(c); if (['fly', 'clear'].includes(tape.player.game.phase) && tape.player.game.hash() !== h) fail(`seek to ${c.toFixed(2)} differs ${g.level.code}`); jumps++; }
+    tape.seek(tape.length); while (tape.player.step()) { /* finish */ } if (tape.player.game.hash() !== g.hash() || tape.player.diverged) fail('seek to the end differs');
     const k = rnd.int(4, str.length - 1); if (Core.decodeReplay(str.slice(0, k) + (str[k] === 'A' ? 'B' : 'A') + str.slice(k + 1))) { if (k < str.length - 1) fail('damaged replay accepted'); }
     if (Core.decodeReplay(str.slice(0, -9))) fail('cut replay accepted');
   }
-  console.log(`replays: ${games} games, ${undos} undos, longest string ${len} characters`);
+  console.log(`replays: ${games} games, ${undos} undos, ${jumps} jumps, longest string ${len} characters`);
+} else if (mode === 'physics') {
+  // Watches every ball on every step. Without a contact, vertical speed may only change by gravity.
+  let touch = false, shots = 0, longest = 0; const c0 = Core.Game.prototype.collide, m0 = Core.Game.prototype.moveBall;
+  Core.Game.prototype.collide = function (b, p, h) { const { x, y, vx, vy } = b; c0.call(this, b, p, h); if (b.x !== x || b.y !== y || b.vx !== vx || b.vy !== vy) touch = true; };
+  Core.Game.prototype.moveBall = function (b, r, h) { const vy = b.vy; touch = false; m0.call(this, b, r, h); if (!touch && b.y > b.r + 0.01 && b.vy < vy - 0.01) fail(`ball pulled up in flight ${this.level.code} t ${this.t}`); b.seen = b.vy; };
+  for (let i = 0; i < 90; i++) {
+    const g = new Core.Game(any({ size: i % 2, diff: i % DN, pattern: 1 + i % P, mask: i % 3 ? 255 : 64 }));
+    while (g.phase === 'aim' && g.shots < 10) { idle(g, rnd.int(0, 200)); g.setAngle(i % 5 ? rnd.range(-1.5, 1.5) : 0); g.fire(); shots++; let n = 0; while (g.phase === 'fly' || g.phase === 'clear') { g.step(); n++; for (const b of g.balls) if (b.seen !== undefined && b.y > 0 /* not a ghost re-entering */ && b.vy < b.seen - 0.01) fail(`ball thrown up outside a bounce ${g.level.code} t ${g.t}`); if (n > 240 * 90) { fail('endless'); break; } } longest = Math.max(longest, n * Core.DT); g.events.length = 0; }
+  }
+  console.log(`physics: ${shots} shots, longest ${longest.toFixed(0)}s`);
 } else {
   let out = Core.DIFFS[D].name.padEnd(10);
   for (const [name, aim] of [['casual', g => randomAim(g, 2)], ['careful', g => randomAim(g, 12)], ['expert', g => expertAim(g, 8)]]) {
